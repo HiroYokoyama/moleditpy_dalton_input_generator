@@ -5,8 +5,10 @@ the Dalton manual.** Anything not verified is excluded (listed at the
 bottom), never guessed.
 
 Primary sources (Dalton manual, mirrored HTML edition of the official
-manual at lct.jussieu.fr, plus the Dalton2018 manual PDF on
-daltonprogram.org):
+manual at lct.jussieu.fr, plus the Dalton2018 manual PDF
+(formerly on daltonprogram.org — the domain has been parked since
+2026-11 and now serves a lander page; the PDF was read via the
+GitHub mirror linked below):
 
 - Wave-function input examples — https://www.lct.jussieu.fr/pagesperso/reinh/labo/manuals/Dalton-2.0/HTMLmanual/node35.html
 - The MOLECULE input file — https://www.lct.jussieu.fr/pagesperso/reinh/labo/manuals/Dalton-2.0/HTMLmanual/node27.html

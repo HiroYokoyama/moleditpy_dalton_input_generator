@@ -2,7 +2,7 @@
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
 plugin that generates input files for the
-[Dalton](https://daltonprogram.org) quantum chemistry program from the
+[Dalton](https://gitlab.com/dalton/dalton) quantum chemistry program from the
 molecule currently shown in the editor.
 
 Dalton needs two files per calculation, and the plugin writes both,
