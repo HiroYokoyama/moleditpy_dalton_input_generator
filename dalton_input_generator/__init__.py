@@ -6,7 +6,7 @@ import os
 from .writer import default_settings
 
 PLUGIN_NAME = "Dalton Input Generator"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generate Dalton inputs (.dal + .mol) from the current molecule: "
@@ -17,7 +17,7 @@ PLUGIN_CATEGORY = "Export"
 PLUGIN_TAGS = ["DFT", "Generator"]
 PLUGIN_DEPENDENCIES = ["numpy", "pyvista", "rdkit"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
-PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
+PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
 
 SETTINGS_FILE = os.path.join(os.path.dirname(__file__), "settings.json")
