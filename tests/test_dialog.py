@@ -106,6 +106,9 @@ class _RDKitAtom:
     def GetNumRadicalElectrons(self):
         return self._radicals
 
+    def HasProp(self, name):
+        return False
+
 
 class _RDKitMol:
     def __init__(self, *atoms, has_3d=True):
@@ -437,3 +440,19 @@ def test_file_name_box_gives_the_suggested_name(opened, monkeypatch):
     dialog._save()
     assert suggested == ["dalton.dal", "water.opt.dal"]
     assert "===== water.opt.mol =====" in dialog._preview.toPlainText()
+
+
+@pytest.mark.parametrize("label", ["H:", "H-Bq", "Bq"])
+def test_ghost_atom_is_refused_and_not_counted(label):
+    from dalton_input_generator import main_dialog
+
+    molecule = _RDKitMol(("O", 8, (0, 0, 0)), ("Cl", 17, (0, 0, 1.0)))
+    ghost = molecule.GetAtoms()[1]
+    ghost.HasProp = lambda name: name == "custom_symbol"
+    ghost.GetProp = lambda name: label
+    atoms = main_dialog.atoms_from_molecule(molecule)
+    assert [atom.symbol for atom in atoms] == ["O", label]
+    assert main_dialog.charge_and_multiplicity(molecule) == (0, 1)
+    assert main_dialog.charge_signature(molecule)[1][0] == 0
+    with pytest.raises(ValueError, match="ghost atom"):
+        main_dialog.writer.generate_inputs(atoms, main_dialog.DaltonSettings(), "job")

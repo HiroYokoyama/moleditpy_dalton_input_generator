@@ -223,7 +223,24 @@ def _normalize_atom(atom):
     return Atom(str(symbol), float(x), float(y), float(z))
 
 
+def is_ghost_label(label):
+    """True for the XYZ Editor's ghost labels: ``H:``, ``H-Bq``, ``Bq``."""
+    label = str(label).strip().upper()
+    return label == "BQ" or label.endswith((":", "-BQ"))
+
+
+def refuse_ghosts(symbols):
+    """Raise ValueError when *symbols* has a ghost atom, which is not written."""
+    ghosts = [str(symbol) for symbol in symbols if is_ghost_label(symbol)]
+    if ghosts:
+        raise ValueError(
+            f"The molecule has {len(ghosts)} ghost atom(s) ({ghosts[0]}), which this "
+            "plugin cannot write. Remove them in the XYZ Editor."
+        )
+
+
 def _canonical_symbol(symbol):
+    refuse_ghosts([symbol])
     symbol = symbol.strip()
     canon = symbol[:1].upper() + symbol[1:2].lower()
     if canon not in ATOMIC_NUMBERS:
