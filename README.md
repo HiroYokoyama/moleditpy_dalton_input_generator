@@ -17,7 +17,7 @@ sharing one base name:
 - Methods: HF, DFT, MP2 (as `.HF` + `.MP2`), and coupled cluster
   (`.CC` with `*CC INPUT`: CC2, CCSD, CCSD(T) via `.CC(T)`)
 - DFT functionals (Dalton's documented combined functionals, Dalton
-  spellings): B3LYP, B3LYP-G, B3P86, BLYP, BP86, BPW91, PBE, PBE0,
+  spellings): B3LYP, B3LYPg, B3P86, BLYP, BP86, BPW91, PBE, PBE0,
   CAMB3LYP, KT1, KT2, KT3, OLYP
 - Basis sets from Dalton's documented basis library: STO-3G, 3-21G,
   6-31G, 6-31G*, 6-31G**, 6-31+G*, 6-31++G**, 6-311G, 6-311G**,
@@ -26,7 +26,8 @@ sharing one base name:
   Ahlrichs-VTZ, Sadlej-pVTZ
 - Job types: single point, geometry optimization (`.OPTIMIZE`),
   vibrational frequencies (`**PROPERTIES` / `.VIBANA`), and
-  optimization + frequencies
+  optimization + frequencies (closed-shell HF and DFT without a solvent,
+  where Dalton has an analytic Hessian)
 - Properties for HF/DFT single points and frequency jobs
   (`**PROPERTIES`): NMR shielding (`.SHIELD`), spin-spin coupling
   (`.SPIN-S`), magnetizability (`.MAGNET`), polarizability
@@ -36,7 +37,7 @@ sharing one base name:
   `**RESPONSE` / `*LINEAR`, singlet or triplet) for HF/DFT single
   points
 - Solvent via PCM (`*PCM` / `*PCMCAV`): 18 documented solvents, or a
-  custom dielectric constant (`.EPS`); HF/DFT only, as documented
+  custom solvent (`.EPS`, `.EPSINF`, `.RSOLV`); HF/DFT only, as documented
 - Run-mode toggles `.DIRECT` and `.PARALLEL`
 - Total charge (written to the `.mol` file) and spin multiplicity, both
   taken from the molecule and editable. Open shells (HF and DFT) are

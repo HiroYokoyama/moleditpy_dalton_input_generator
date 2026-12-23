@@ -77,11 +77,11 @@ singly occupied orbitals, `*MP2 INPUT` reference).
 |---|---|
 | CC: `.CC` in `**WAVE FUNCTIONS`, then `*CC INPUT` with one model keyword | CC chapter (node201) and `*CC INPUT` reference (node202) |
 | CC models `.CC2`, `.CCSD`, `.CC(T)` (`.CC(T)` is Dalton's spelling of CCSD(T)) | node202; the multi-model example (node104) runs `.CCSD` and `.CC(T)` in one file, so the keywords coexist as alternatives |
-| Functionals extended to the full documented combined list: adds `B3LYP-G`, `B3P86`, `BPW91`, `KT1`, `KT2`, `OLYP` (13 total) | combined-functionals page (node149) — the page's complete list is BLYP, B3LYP, B3LYP-G, BP86, B3P86, CAMB3LYP, KT1, KT2, KT3, OLYP, PBE0, PBE, BPW91 |
+| Functionals extended to the full documented combined list: adds `B3LYP-G` (written as `B3LYPg`, its name in `DALTON/dft/fun-gga.c`; Dalton compares the whole name), `B3P86`, `BPW91`, `KT1`, `KT2`, `OLYP` (13 total) | combined-functionals page (node149) — the page's complete list is BLYP, B3LYP, B3LYP-G, BP86, B3P86, CAMB3LYP, KT1, KT2, KT3, OLYP, PBE0, PBE, BPW91 |
 | Basis sets extended from the documented basis-library list: adds `3-21G`, `6-31G`, `6-31+G*`, `6-31++G**`, `6-311G`, `6-311G**`, `6-311++G**`, `cc-pVQZ`, `cc-pV5Z`, `cc-pCVTZ`, `cc-pCVQZ`, `aug-cc-pVQZ`, `aug-cc-pV5Z`, `Ahlrichs-VDZ`, `Ahlrichs-VTZ`, `Sadlej-pVTZ` (23 total) | basis-library page (node137) |
 | Properties in `**PROPERTIES`: `.SHIELD` (NMR shielding — the documented spelling is `.SHIELD`, not `.SHIELDING`), `.SPIN-S`, `.MAGNET`, `.POLARI`, `.ALPHA`, `.QUADRU`, `.NQCC`, `.DIPGRA` | `**PROPERTIES` reference (node164) |
 | `.DIRECT` and `.PARALLEL` in `**DALTON INPUT` | direct-methods (node82) and parallel-methods (node83) pages, verbatim examples |
-| PCM: `*PCM` in `**DALTON INPUT` with `.SOLVNT` + solvent keyword on the next line, starting in column 1 (Dalton reads the first 8 characters as they are), or `.EPS` + dielectric constant; followed directly by `*PCMCAV` (empty = default cavity) | Dalton2018 manual ch. 14, §25.1.5/§25.1.6 |
+| PCM: `*PCM` in `**DALTON INPUT` with `.SOLVNT` + solvent keyword on the next line, starting in column 1 (Dalton reads the first 8 characters as they are), or `.EPS`, `.EPSINF` and `.RSOLV` (Angstrom) for a custom solvent: `sirpcm.F` stops without a solvent name when EPS or RSOLV is missing; `.NEQRSP` is added for excitation energies; followed directly by `*PCMCAV` (empty = default cavity) | Dalton2018 manual ch. 14, §25.1.5/§25.1.6 |
 | PCM solvent keywords (18): WATER, METHANOL, ETHANOL, CLFORM, METHYLCL, 12DICLET, TETRACLC, BENZENE, TOLUENE, CLBENZ, NITROMET, N-EPTANE, CYCLOHEX, ANILINE, ACETONE, TETHYDFU, DIMETSOX, ACETONIT | Dalton2018 §25.1.5 solvent table |
 | Excitations: `.RUN RESPONSE` in `**DALTON INPUT`; `**RESPONSE` / `*LINEAR` / `.SINGLE RESIDUE` / `.DIPLEN` / `.ROOTS` + count; `.TRPFLG` for triplet excitations | linear-response pages (node78, node189); Dalton2018 ch. 14 example (`.ROOTS` takes one number per symmetry — the `.mol` file always uses `Nosymmetry`, so a single number is correct) |
 
@@ -90,7 +90,8 @@ in Dalton for HF/DFT/MCSCF, so it is rejected for MP2/CC here;
 properties are offered on the plain HF/DFT SCF route (not the MP2/CC
 property routes, which need extra modules); excitations are offered
 for HF/DFT single points only and are not combined with the
-properties block.
+properties block; frequencies are refused where Dalton has no analytic
+Hessian (MP2, CC, PCM, open shells, CAMB3LYP).
 
 ## Alignment with the non-Pro input generators
 

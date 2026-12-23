@@ -6,7 +6,7 @@ import os
 from .writer import default_settings
 
 PLUGIN_NAME = "Dalton Input Generator"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generate Dalton inputs (.dal + .mol) from the current molecule: "
@@ -47,6 +47,8 @@ def _open_dialog(mw):
     if _context is not None:
         existing = _context.get_window(WINDOW_ID)
         if existing is not None and existing.isVisible():
+            # Raising an active window is no event that would make it look.
+            existing.follow_molecule()
             existing.raise_()
             existing.activateWindow()
             return
@@ -106,17 +108,22 @@ def initialize(context):
         return {"settings": dict(current_settings)}
 
     def load_state(data):
+        global _dialog_opened
         if not isinstance(data, dict):
             return
         saved = data.get("settings")
         if isinstance(saved, dict):
-            # Older projects do not say which atoms their charge is for.
-            current_settings.pop("charge_mult_atoms", None)
+            # Nothing of the previous project may stay behind.
+            current_settings.clear()
+            current_settings.update(get_default_settings())
             current_settings.update(saved)
+            # Saving the project again must write these settings back.
+            _dialog_opened = True
             dlg = context.get_window(WINDOW_ID)
-            if dlg is not None:
+            # A closed dialog is never shown again.
+            if dlg is not None and dlg.isVisible():
                 try:
-                    dlg.apply_settings(current_settings)
+                    dlg.project_loaded(dict(current_settings))
                 except Exception as exc:  # pragma: no cover - host guard
                     logging.warning(
                         "%s: could not apply loaded state: %s",

@@ -67,18 +67,40 @@ def test_dft_b3lyp_opt_dal_and_mol():
     )
 
 
-def test_mp2_freq_dal():
-    settings = DaltonSettings(method="MP2", job="freq")
-    assert generate_dal(settings) == (
+def test_dft_freq_dal():
+    settings = DaltonSettings(method="DFT", functional="PBE0", job="freq")
+    assert generate_inputs(WATER, settings, "x")["x.dal"] == (
         "**DALTON INPUT\n"
         ".RUN PROPERTIES\n"
         "**WAVE FUNCTIONS\n"
-        ".HF\n"
-        ".MP2\n"
+        ".DFT\n"
+        " PBE0\n"
         "**PROPERTIES\n"
         ".VIBANA\n"
         "**END OF DALTON INPUT\n"
     )
+
+
+@pytest.mark.parametrize("job", ["freq", "optfreq"])
+@pytest.mark.parametrize(
+    "extra, reason",
+    [
+        ({"method": "MP2"}, "for MP2"),
+        ({"method": "CC"}, "for CC"),
+        ({"solvent": "Water"}, "with a PCM solvent"),
+        ({"multiplicity": 3}, "for open shells"),
+        ({"functional": "CAMB3LYP"}, "for CAMB3LYP"),
+    ],
+)
+def test_frequencies_refused_without_an_analytic_hessian(job, extra, reason):
+    with pytest.raises(ValueError, match=f"frequencies {reason}"):
+        generate_inputs(WATER, DaltonSettings(job=job, **extra), "bad")
+    generate_inputs(WATER, DaltonSettings(**extra), "energy")
+
+
+def test_mp2_optimization_dal():
+    dal = generate_inputs(WATER, DaltonSettings(method="MP2", job="opt"), "x")["x.dal"]
+    assert ".OPTIMIZE\n**WAVE FUNCTIONS\n.HF\n.MP2\n**END" in dal
 
 
 def test_optfreq_dal():
@@ -215,11 +237,17 @@ def test_cc2_dal():
 
 @pytest.mark.parametrize(
     "functional",
-    ["KT1", "KT2", "OLYP", "BPW91", "B3P86", "B3LYP-G"],
+    ["KT1", "KT2", "OLYP", "BPW91", "B3P86", "B3LYPg"],
 )
 def test_expanded_functionals(functional):
     settings = DaltonSettings(method="DFT", functional=functional)
     assert f" {functional}\n" in generate_dal(settings)
+
+
+def test_functional_name_of_earlier_versions_is_translated():
+    settings = settings_from_dict({"functional": "B3LYP-G"})
+    dal = generate_inputs(WATER, settings, "x")["x.dal"]
+    assert ".DFT\n B3LYPg\n" in dal
 
 
 @pytest.mark.parametrize(
@@ -302,9 +330,28 @@ def test_every_pcm_solvent_is_read_by_dalton(solvent):
 
 def test_pcm_custom_eps_dal():
     settings = DaltonSettings(
-        method="HF", solvent="Custom", solvent_eps=78.5
+        method="HF", solvent="Custom", solvent_eps=78.5,
+        solvent_eps_inf=1.78, solvent_radius=1.385,
     )
-    assert "*PCM\n.EPS\n 78.5\n*PCMCAV\n" in generate_dal(settings)
+    dal = generate_inputs(WATER, settings, "x")["x.dal"]
+    assert (
+        "*PCM\n.EPS\n 78.5\n.EPSINF\n 1.78\n.RSOLV\n 1.385\n*PCMCAV\n" in dal
+    )
+
+
+@pytest.mark.parametrize(
+    "missing, message",
+    [
+        ("solvent_eps", "dielectric constant > 1"),
+        ("solvent_eps_inf", "optical dielectric"),
+        ("solvent_radius", "solvent radius"),
+    ],
+)
+def test_pcm_custom_solvent_needs_all_three_numbers(missing, message):
+    values = {"solvent_eps": 78.5, "solvent_eps_inf": 1.78, "solvent_radius": 1.385}
+    values[missing] = 0.0
+    with pytest.raises(ValueError, match=message):
+        generate_inputs(WATER, DaltonSettings(solvent="Custom", **values), "bad")
 
 
 def test_pcm_rejected_for_cc():
@@ -335,6 +382,13 @@ def test_excitation_dal():
         " 5\n"
         "**END OF DALTON INPUT\n"
     )
+
+
+def test_excitations_in_pcm_use_the_nonequilibrium_response():
+    dal = generate_dal(DaltonSettings(solvent="Water", excitations=2))
+    assert "*PCM\n.SOLVNT\nWATER\n.NEQRSP\n*PCMCAV\n" in dal
+    assert ".NEQRSP" not in generate_dal(DaltonSettings(solvent="Water"))
+    assert ".NEQRSP" not in generate_dal(DaltonSettings(excitations=2))
 
 
 def test_triplet_excitation_flag():

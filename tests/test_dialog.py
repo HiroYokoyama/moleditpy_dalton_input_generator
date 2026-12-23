@@ -235,16 +235,21 @@ class _Context:
         return self.windows[plugin.WINDOW_ID]
 
 
+def _plugin_with(molecule, monkeypatch):
+    context = _Context(molecule)
+    monkeypatch.setattr(plugin, "_context", None)
+    monkeypatch.setattr(plugin, "_dialog_opened", False)
+    monkeypatch.setattr(plugin, "current_settings", default_settings())
+    plugin.initialize(context)
+    return context
+
+
 def test_loaded_project_keeps_its_typed_multiplicity(app, monkeypatch):
     saved = default_settings()
     first = _open(WATER, saved)
     first._multiplicity.setValue(3)
 
-    context = _Context(HYDROXYL)
-    monkeypatch.setattr(plugin, "_context", None)
-    monkeypatch.setattr(plugin, "_dialog_opened", False)
-    monkeypatch.setattr(plugin, "current_settings", default_settings())
-    plugin.initialize(context)
+    context = _plugin_with(HYDROXYL, monkeypatch)
     context.reopen().close()
 
     # The host calls the load handler before it shows the new molecule.
@@ -303,3 +308,132 @@ def test_real_rdkit_molecule_is_saved(
     assert "**END OF DALTON INPUT" in (tmp_path / "job.dal").read_text(
         encoding="utf-8"
     )
+
+
+# -- The molecule and the project as they are now -----------------------
+
+
+@pytest.fixture
+def opened(app, monkeypatch):
+    context = _plugin_with(WATER, monkeypatch)
+    dialog = context.reopen()
+    yield context, dialog
+    dialog.close()
+
+
+def _activate(dialog):
+    from PySide6.QtCore import QEvent
+
+    QApplication.sendEvent(dialog, QEvent(QEvent.Type.WindowActivate))
+
+
+def test_menu_entry_updates_an_open_window(opened):
+    context, dialog = opened
+    context.current_molecule = HYDROXIDE
+    assert context.reopen() is dialog
+    assert "Atomtypes=2 Charge=-1 " in dialog._preview.toPlainText()
+    assert dialog._status.text() == "2 atoms"
+
+
+def test_coming_back_to_the_window_updates_it(opened):
+    context, dialog = opened
+    context.current_molecule = HYDROXYL
+    _activate(dialog)
+    assert _state(dialog) == (0, 2)
+    context.current_molecule = None
+    _activate(dialog)
+    assert "no 3D molecule" in dialog._molecule_note.text()
+    assert dialog._status.text() == "2 atoms"
+
+
+def test_project_settings_survive_without_opening_the_dialog(app, monkeypatch):
+    context = _plugin_with(None, monkeypatch)
+    context.load({"settings": {"basis": "cc-pVQZ"}})
+    assert context.save()["settings"]["basis"] == "cc-pVQZ"
+
+
+def test_loaded_project_replaces_the_previous_one_in_an_open_window(opened):
+    context, dialog = opened
+    dialog._basis.setCurrentText("cc-pVTZ")
+    dialog._solvent.setCurrentText("Water")
+    context.load({"settings": {"basis": "cc-pVQZ"}})
+    context.current_molecule = HYDROXYL
+    _activate(dialog)
+    assert _state(dialog) == (0, 2)
+    saved = context.save()["settings"]
+    assert (saved["basis"], saved["solvent"]) == ("cc-pVQZ", "")
+
+
+def test_custom_solvent_can_be_described(opened):
+    _context, dialog = opened
+    assert not dialog._solvent_radius.isEnabled()
+    dialog._solvent.setCurrentText("Custom")
+    dialog._solvent_eps.setText("9.1")
+    dialog._solvent_eps_inf.setText("2.0")
+    assert "solvent radius" in dialog._status.text()
+    dialog._solvent_radius.setText("2.4")
+    assert ".EPS\n 9.1\n.EPSINF\n 2\n.RSOLV\n 2.4\n" in dialog._preview.toPlainText()
+
+
+# -- Saving -------------------------------------------------------------
+
+
+def _save_to(monkeypatch, path, answer=None):
+    """Run the file dialog with *path*; return names suggested and questions."""
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    suggested, questions = [], []
+
+    def file_dialog(parent, title, name, *args):
+        suggested.append(name)
+        return str(path), ""
+
+    def question(parent, title, text, *args):
+        questions.append(text)
+        return answer
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", file_dialog)
+    monkeypatch.setattr(QMessageBox, "question", question)
+    return suggested, questions
+
+
+def test_existing_mol_file_is_not_overwritten_unasked(opened, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    _context, dialog = opened
+    structure = tmp_path / "aspirin.mol"
+    structure.write_text("my structure", encoding="utf-8")
+    _, questions = _save_to(
+        monkeypatch, tmp_path / "aspirin.dal", QMessageBox.StandardButton.No
+    )
+    dialog._save()
+    assert "aspirin.mol" in questions[0]
+    assert structure.read_text(encoding="utf-8") == "my structure"
+    assert not (tmp_path / "aspirin.dal").exists()
+
+    _save_to(monkeypatch, tmp_path / "aspirin.dal", QMessageBox.StandardButton.Yes)
+    dialog._save()
+    assert structure.read_text(encoding="utf-8").startswith("BASIS\n")
+
+
+@pytest.mark.parametrize(
+    "typed, base", [("run.v2", "run.v2"), ("run.v2.dal", "run.v2"), ("run.mol", "run")]
+)
+def test_only_the_known_ending_is_dropped(opened, monkeypatch, tmp_path, typed, base):
+    _context, dialog = opened
+    _save_to(monkeypatch, tmp_path / typed)
+    dialog._save()
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        f"{base}.dal",
+        f"{base}.mol",
+    ]
+
+
+def test_file_name_box_gives_the_suggested_name(opened, monkeypatch):
+    _context, dialog = opened
+    suggested, _ = _save_to(monkeypatch, "")
+    dialog._save()
+    dialog._basename.setText("water.opt")
+    dialog._save()
+    assert suggested == ["dalton.dal", "water.opt.dal"]
+    assert "===== water.opt.mol =====" in dialog._preview.toPlainText()
