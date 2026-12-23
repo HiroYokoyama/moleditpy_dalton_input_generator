@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QVBoxLayout,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 
 from . import writer
 from .writer import Atom, DaltonSettings
@@ -133,6 +133,20 @@ def atoms_from_molecule(molecule):
     return atoms
 
 
+def _without_suffix(name):
+    """Drop .dal or .mol only: any other dot belongs to the name."""
+    base, suffix = os.path.splitext(name)
+    return base if suffix.lower() in (".dal", ".mol") else name
+
+
+def _number(edit):
+    """Number typed in a line edit, 0 if there is none."""
+    try:
+        return float(edit.text().strip() or 0.0)
+    except ValueError:
+        return 0.0
+
+
 class DaltonInputDialog(QDialog):
     """Dialog that previews and saves a Dalton .dal/.mol pair."""
 
@@ -155,7 +169,9 @@ class DaltonInputDialog(QDialog):
         self._context = context
         molecule = get_molecule() if get_molecule is not None else None
         self._atoms = atoms_from_molecule(molecule)
+        self._loaded_state = (self._atoms, charge_signature(molecule))
         self._charge_signature = None
+        self._new_project = False
 
         self._method = QComboBox()
         self._method.addItems(list(writer.METHODS))
@@ -185,6 +201,14 @@ class DaltonInputDialog(QDialog):
         self._solvent.addItems(["(none)", *writer.PCM_SOLVENTS, "Custom"])
         self._solvent_eps = QLineEdit()
         self._solvent_eps.setPlaceholderText("dielectric constant, e.g. 78.5")
+        self._solvent_eps_inf = QLineEdit()
+        self._solvent_eps_inf.setPlaceholderText(
+            "square of the refractive index, e.g. 1.78"
+        )
+        self._solvent_radius = QLineEdit()
+        self._solvent_radius.setPlaceholderText(
+            "solvent radius in Angstrom, e.g. 1.385"
+        )
         self._excitations = QSpinBox()
         self._excitations.setRange(0, 50)
         self._triplet = QCheckBox("Triplet excitations (.TRPFLG)")
@@ -192,6 +216,10 @@ class DaltonInputDialog(QDialog):
         self._preview = QPlainTextEdit()
         self._preview.setReadOnly(True)
         self._status = QLabel()
+        self._molecule_note = QLabel()
+        self._molecule_note.setWordWrap(True)
+        self._molecule_note.setStyleSheet("color: #b35900;")
+        self._molecule_note.hide()
 
         form = QFormLayout()
         form.addRow("Method", self._method)
@@ -206,6 +234,8 @@ class DaltonInputDialog(QDialog):
         form.addRow("", self._parallel)
         form.addRow("PCM solvent", self._solvent)
         form.addRow("Custom epsilon", self._solvent_eps)
+        form.addRow("Custom optical epsilon", self._solvent_eps_inf)
+        form.addRow("Custom solvent radius", self._solvent_radius)
         form.addRow("Excitations (roots)", self._excitations)
         form.addRow("", self._triplet)
         form.addRow("File name", self._basename)
@@ -227,6 +257,7 @@ class DaltonInputDialog(QDialog):
         layout.addWidget(QLabel("Preview"))
         layout.addWidget(self._preview)
         layout.addWidget(self._status)
+        layout.addWidget(self._molecule_note)
         layout.addWidget(buttons)
 
         for widget in (
@@ -244,10 +275,24 @@ class DaltonInputDialog(QDialog):
             widget.stateChanged.connect(self._refresh)
         self._properties.itemChanged.connect(self._refresh)
         self._solvent_eps.textChanged.connect(self._refresh)
+        self._solvent_eps_inf.textChanged.connect(self._refresh)
+        self._solvent_radius.textChanged.connect(self._refresh)
+        self._basename.textChanged.connect(self._refresh)
+        self._solvent.currentTextChanged.connect(self._sync_controls)
         self._method.currentTextChanged.connect(self._sync_controls)
         self.apply_settings(self.persistent_settings)
-        # After the settings: their charge and multiplicity belong to the
-        # molecule they were last used for, and are kept for that one only.
+        self._take_charge(molecule)
+        self._sync_controls()
+        self._refresh()
+
+    # -- molecule ----------------------------------------------------
+
+    def _take_charge(self, molecule):
+        """Set charge and multiplicity unless they were set for these atoms.
+
+        The values in the dialog belong to the molecule they were last used
+        for, and are kept for that one only.
+        """
         signature = charge_signature(molecule) if self._atoms else None
         if signature is not None and signature != self._charge_signature:
             derived = charge_and_multiplicity(molecule)
@@ -255,8 +300,47 @@ class DaltonInputDialog(QDialog):
                 self._charge.setValue(derived[0])
                 self._multiplicity.setValue(derived[1])
         self._charge_signature = signature
-        self._sync_controls()
+
+    def follow_molecule(self):
+        """Take over the editor's molecule if it is not the one shown any more.
+
+        Nothing tells the dialog about an edit in the main window, so this
+        runs when the window becomes active, from the menu and before saving.
+        """
+        if self._get_molecule is None:
+            return
+        molecule = self._get_molecule()
+        state = (atoms_from_molecule(molecule), charge_signature(molecule))
+        gone = not state[0] and bool(self._atoms) and not self._new_project
+        self._molecule_note.setText(
+            "MoleditPy has no 3D molecule now. The input still has the earlier one."
+            if gone
+            else ""
+        )
+        self._molecule_note.setVisible(gone)
+        if gone or (state == self._loaded_state and not self._new_project):
+            return
+        self._loaded_state = state
+        self._new_project = False
+        self._atoms = state[0]
+        self._take_charge(molecule)
         self._refresh()
+
+    def project_loaded(self, settings):
+        """Show the settings of a project whose molecule is still to come."""
+        self.apply_settings(settings)
+        self._new_project = True
+
+    def event(self, event):
+        """Coming back from the main window: show the molecule as it is now."""
+        handled = super().event(event)
+        if (
+            event.type() == QEvent.Type.WindowActivate
+            and hasattr(self, "_new_project")
+            and self.isVisible()
+        ):
+            self.follow_molecule()
+        return handled
 
     # -- settings ----------------------------------------------------
 
@@ -288,20 +372,18 @@ class DaltonInputDialog(QDialog):
         self._direct.setChecked(merged.direct)
         self._parallel.setChecked(merged.parallel)
         self._solvent.setCurrentText(merged.solvent or "(none)")
-        self._solvent_eps.setText(
-            str(merged.solvent_eps) if merged.solvent_eps else ""
-        )
+        for edit, value in (
+            (self._solvent_eps, merged.solvent_eps),
+            (self._solvent_eps_inf, merged.solvent_eps_inf),
+            (self._solvent_radius, merged.solvent_radius),
+        ):
+            edit.setText(str(value) if value else "")
         self._excitations.setValue(merged.excitations)
         self._triplet.setChecked(merged.triplet_excitations)
         self._refresh()
 
     def collect_settings(self):
         """Return the current settings as a plain dict."""
-        eps_text = self._solvent_eps.text().strip()
-        try:
-            eps = float(eps_text) if eps_text else 0.0
-        except ValueError:
-            eps = 0.0
         solvent = self._solvent.currentText()
         return {
             "method": self._method.currentText(),
@@ -320,7 +402,9 @@ class DaltonInputDialog(QDialog):
             "direct": self._direct.isChecked(),
             "parallel": self._parallel.isChecked(),
             "solvent": "" if solvent == "(none)" else solvent,
-            "solvent_eps": eps,
+            "solvent_eps": _number(self._solvent_eps),
+            "solvent_eps_inf": _number(self._solvent_eps_inf),
+            "solvent_radius": _number(self._solvent_radius),
             "excitations": self._excitations.value(),
             "triplet_excitations": self._triplet.isChecked(),
             "title": "",
@@ -336,6 +420,13 @@ class DaltonInputDialog(QDialog):
         method = self._method.currentText()
         self._functional.setEnabled(method == "DFT")
         self._cc_model.setEnabled(method == "CC")
+        custom = self._solvent.currentText() == "Custom"
+        for edit in (self._solvent_eps, self._solvent_eps_inf, self._solvent_radius):
+            edit.setEnabled(custom)
+
+    def _file_base(self):
+        """Name in the "File name" box, without an ending."""
+        return _without_suffix(self._basename.text().strip()) or "dalton"
 
     def _refresh(self):
         self.persistent_settings.update(self.collect_settings())
@@ -347,8 +438,7 @@ class DaltonInputDialog(QDialog):
             self.persistent_settings.pop("charge_mult_atoms", None)
         try:
             files = writer.generate_inputs(
-                self._atoms, self.settings(),
-                self._basename.text() or "dalton",
+                self._atoms, self.settings(), self._file_base()
             )
         except ValueError as exc:
             self._preview.setPlainText("")
@@ -366,15 +456,16 @@ class DaltonInputDialog(QDialog):
         QApplication.clipboard().setText(self._preview.toPlainText())
 
     def _save(self):
+        self.follow_molecule()
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Save Dalton input",
-            writer.suggested_filename(),
+            f"{self._file_base()}.dal",
             "Dalton input (*.dal);;All files (*)",
         )
         if not path:
             return
-        base = os.path.splitext(path)[0]
+        base = _without_suffix(path)
         basename = os.path.basename(base)
         try:
             files = writer.generate_inputs(
@@ -384,9 +475,26 @@ class DaltonInputDialog(QDialog):
             QMessageBox.warning(self, "Dalton Input Generator", str(exc))
             return
         directory = os.path.dirname(base)
+        # The file dialog has asked about the name that was typed there only.
+        # MoleditPy saves molecules as .mol too.
+        existing = [
+            name
+            for name in files
+            if os.path.exists(os.path.join(directory, name))
+            and os.path.basename(path) != name
+        ]
+        if existing and QMessageBox.question(
+            self,
+            "Dalton Input Generator",
+            f"{' and '.join(existing)} already exists in this folder. "
+            "Replace it?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
         for name, text in files.items():
             with open(
-                os.path.join(directory, name), "w", encoding="utf-8"
+                os.path.join(directory, name), "w", encoding="utf-8", newline="\n"
             ) as handle:
                 handle.write(text)
         if self._mark_modified is not None:

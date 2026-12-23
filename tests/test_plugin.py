@@ -48,7 +48,7 @@ class FakeContext:
 
 def test_metadata_matches_house_conventions():
     assert plugin.PLUGIN_NAME == "Dalton Input Generator"
-    assert plugin.PLUGIN_VERSION == "0.1.2"
+    assert plugin.PLUGIN_VERSION == "0.1.3"
     assert plugin.PLUGIN_CATEGORY == "Export"
     assert plugin.PLUGIN_TAGS == ["DFT", "Generator"]
     assert plugin.PLUGIN_SUPPORTED_MOLEDITPY_VERSION == ">=5.0.0, <6.0.0"

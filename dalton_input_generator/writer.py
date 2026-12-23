@@ -35,11 +35,12 @@ METHODS = ("HF", "DFT", "MP2", "CC")
 CC_MODELS = ("CC2", "CCSD", "CCSD(T)")
 _CC_KEYWORDS = {"CC2": ".CC2", "CCSD": ".CCSD", "CCSD(T)": ".CC(T)"}
 
-# DFT functionals, spelled exactly as in the Dalton manual's
-# "Combined functionals" reference (note CAMB3LYP, no hyphen).
+# DFT functionals, spelled as in the Dalton manual's "Combined
+# functionals" reference (note CAMB3LYP, no hyphen). The manual's
+# "B3LYP-G" is called B3LYPg in the program, which compares the whole name.
 FUNCTIONALS = (
     "B3LYP",
-    "B3LYP-G",
+    "B3LYPg",
     "BLYP",
     "BP86",
     "B3P86",
@@ -52,6 +53,9 @@ FUNCTIONALS = (
     "OLYP",
     "CAMB3LYP",
 )
+
+# Names written by earlier versions -> the name that Dalton reads.
+_RENAMED_FUNCTIONALS = {"B3LYP-G": "B3LYPg"}
 
 # Basis sets from the Dalton basis-set library list in the manual.
 BASES = (
@@ -146,6 +150,8 @@ def default_settings():
         "parallel": False,
         "solvent": "",
         "solvent_eps": 0.0,
+        "solvent_eps_inf": 0.0,
+        "solvent_radius": 0.0,
         "excitations": 0,
         "triplet_excitations": False,
         "title": "",
@@ -172,7 +178,9 @@ class DaltonSettings:
     direct: bool = False
     parallel: bool = False
     solvent: str = ""
-    solvent_eps: float = 0.0
+    solvent_eps: float = 0.0  # the next three are for solvent "Custom"
+    solvent_eps_inf: float = 0.0  # optical dielectric constant
+    solvent_radius: float = 0.0  # Angstrom
     excitations: int = 0
     triplet_excitations: bool = False
     title: str = ""
@@ -194,6 +202,9 @@ def settings_from_dict(data):
     merged = {**defaults, **{k: v for k, v in (data or {}).items()
                               if k in defaults}}
     merged["properties"] = tuple(merged["properties"] or ())
+    merged["functional"] = _RENAMED_FUNCTIONALS.get(
+        merged["functional"], merged["functional"]
+    )
     return DaltonSettings(**merged)
 
 
@@ -225,6 +236,30 @@ def _electron_count(atoms, settings):
     return (
         sum(ATOMIC_NUMBERS[_canonical_symbol(a.symbol)] for a in atoms)
         - settings.charge
+    )
+
+
+def _check_frequencies(settings):
+    """Refuse frequencies where Dalton has no analytic Hessian.
+
+    MP2 ends normally without any frequency; the others stop, for
+    "optfreq" only after the whole optimization.
+    """
+    if settings.job not in ("freq", "optfreq"):
+        return
+    if settings.method not in ("HF", "DFT"):
+        reason = f"for {settings.method}"
+    elif settings.solvent:
+        reason = "with a PCM solvent"
+    elif settings.multiplicity != 1:
+        reason = "for open shells"
+    elif settings.method == "DFT" and settings.functional == "CAMB3LYP":
+        reason = "for CAMB3LYP"
+    else:
+        return
+    raise ValueError(
+        f"Dalton cannot calculate frequencies {reason}: it has no analytic "
+        "Hessian there. Closed-shell HF and DFT without a solvent are possible"
     )
 
 
@@ -267,8 +302,18 @@ def validate(atoms, settings):
             raise ValueError(
                 "A custom PCM solvent needs a dielectric constant > 1"
             )
+        if settings.solvent == "Custom" and settings.solvent_eps_inf < 1.0:
+            raise ValueError(
+                "A custom PCM solvent needs an optical dielectric constant "
+                ">= 1 (the square of the refractive index)"
+            )
+        if settings.solvent == "Custom" and settings.solvent_radius <= 0.0:
+            raise ValueError(
+                "A custom PCM solvent needs a solvent radius > 0 (Angstrom)"
+            )
         if settings.method == "CC":
             raise ValueError("PCM is implemented for HF/DFT/MCSCF, not CC")
+    _check_frequencies(settings)
     if settings.excitations < 0:
         raise ValueError("Number of excitations must be >= 0")
     if settings.excitations:
@@ -320,17 +365,24 @@ def generate_dal(settings, atoms=()):
         lines.append(".PARALLEL")
     if settings.solvent:
         # PCM input lives in the **DALTON INPUT module (Dalton2018
-        # manual ch. 14): *PCM with .SOLVNT (or .EPS for a custom
-        # dielectric), followed directly by *PCMCAV (default cavity).
+        # manual ch. 14): *PCM with .SOLVNT (or the constants of a custom
+        # solvent), followed directly by *PCMCAV (default cavity).
         lines.append("*PCM")
         if settings.solvent == "Custom":
             lines.append(".EPS")
             lines.append(f" {settings.solvent_eps:g}")
+            lines.append(".EPSINF")
+            lines.append(f" {settings.solvent_eps_inf:g}")
+            lines.append(".RSOLV")
+            lines.append(f" {settings.solvent_radius:g}")
         else:
             lines.append(".SOLVNT")
             # Dalton reads exactly the first 8 characters of this line,
             # so the name must start in column 1.
             lines.append(PCM_SOLVENTS[settings.solvent])
+        if settings.excitations:
+            # A vertical excitation: only the electrons of the solvent follow.
+            lines.append(".NEQRSP")
         lines.append("*PCMCAV")
     lines.append("**WAVE FUNCTIONS")
     if settings.method == "DFT":
