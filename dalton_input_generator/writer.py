@@ -220,6 +220,14 @@ def _canonical_symbol(symbol):
     return canon
 
 
+def _electron_count(atoms, settings):
+    """Number of electrons of the molecule with its charge."""
+    return (
+        sum(ATOMIC_NUMBERS[_canonical_symbol(a.symbol)] for a in atoms)
+        - settings.charge
+    )
+
+
 def validate(atoms, settings):
     """Raise ValueError on any unsupported or inconsistent request."""
     if settings.method not in METHODS:
@@ -234,6 +242,13 @@ def validate(atoms, settings):
         raise ValueError(f"Unsupported job type: {settings.job!r}")
     if settings.multiplicity < 1:
         raise ValueError("Multiplicity must be >= 1")
+    if settings.multiplicity != 1 and settings.method in ("MP2", "CC"):
+        # CC stops for open shells. MP2 runs, but freezes the singly
+        # occupied orbitals, which is not the usual open-shell MP2.
+        raise ValueError(
+            f"{settings.method} is offered for closed shells "
+            "(multiplicity 1) only. Use HF or DFT for open shells"
+        )
     for prop in settings.properties:
         if prop not in PROPERTIES:
             raise ValueError(f"Unsupported property: {prop!r}")
@@ -270,10 +285,7 @@ def validate(atoms, settings):
             )
     if not atoms:
         raise ValueError("At least one atom is required")
-    electrons = (
-        sum(ATOMIC_NUMBERS[_canonical_symbol(a.symbol)] for a in atoms)
-        - settings.charge
-    )
+    electrons = _electron_count(atoms, settings)
     unpaired = settings.multiplicity - 1
     if electrons - unpaired < 0 or (electrons - unpaired) % 2:
         raise ValueError(
@@ -283,8 +295,11 @@ def validate(atoms, settings):
         )
 
 
-def generate_dal(settings):
-    """Return the text of the .dal (DALTON.INP) file."""
+def generate_dal(settings, atoms=()):
+    """Return the text of the .dal (DALTON.INP) file.
+
+    An open shell needs *atoms*: its occupation is written out.
+    """
     lines = ["**DALTON INPUT"]
     if settings.excitations:
         # Manual example for excitation energies (linear response).
@@ -313,7 +328,9 @@ def generate_dal(settings):
             lines.append(f" {settings.solvent_eps:g}")
         else:
             lines.append(".SOLVNT")
-            lines.append(f" {PCM_SOLVENTS[settings.solvent]}")
+            # Dalton reads exactly the first 8 characters of this line,
+            # so the name must start in column 1.
+            lines.append(PCM_SOLVENTS[settings.solvent])
         lines.append("*PCMCAV")
     lines.append("**WAVE FUNCTIONS")
     if settings.method == "DFT":
@@ -328,9 +345,19 @@ def generate_dal(settings):
         if settings.method == "MP2":
             lines.append(".MP2")
     if settings.multiplicity != 1:
+        # High-spin restricted open shell. One number each, because the
+        # .mol file has Nosymmetry. Both are needed: with .SINGLY OCCUPIED
+        # alone Dalton takes the number of doubly occupied orbitals as 0.
+        atoms = [_normalize_atom(a) for a in atoms]
+        if not atoms:
+            raise ValueError("An open shell needs the atoms to count electrons")
+        unpaired = settings.multiplicity - 1
+        doubly = (_electron_count(atoms, settings) - unpaired) // 2
         lines.append("*SCF INPUT")
-        lines.append(".SPIN MULTIPLICITY")
-        lines.append(f" {settings.multiplicity}")
+        lines.append(".DOUBLY OCCUPIED")
+        lines.append(f" {doubly}")
+        lines.append(".SINGLY OCCUPIED")
+        lines.append(f" {unpaired}")
     if settings.excitations:
         lines.append("**RESPONSE")
         if settings.triplet_excitations:
@@ -391,6 +418,6 @@ def generate_inputs(atoms, settings, basename="dalton"):
     atoms = [_normalize_atom(a) for a in atoms]
     validate(atoms, settings)
     return {
-        f"{basename}.dal": generate_dal(settings),
+        f"{basename}.dal": generate_dal(settings, atoms),
         f"{basename}.mol": generate_mol(atoms, settings),
     }

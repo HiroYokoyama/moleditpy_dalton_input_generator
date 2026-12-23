@@ -38,9 +38,11 @@ sharing one base name:
 - Solvent via PCM (`*PCM` / `*PCMCAV`): 18 documented solvents, or a
   custom dielectric constant (`.EPS`); HF/DFT only, as documented
 - Run-mode toggles `.DIRECT` and `.PARALLEL`
-- Total charge (written to the `.mol` file) and spin multiplicity
-  (`*SCF INPUT` / `.SPIN MULTIPLICITY` for non-singlets), with an
-  electron-count consistency check; incompatible combinations
+- Total charge (written to the `.mol` file) and spin multiplicity, both
+  taken from the molecule and editable. Open shells (HF and DFT) are
+  written as high-spin restricted open-shell calculations
+  (`*SCF INPUT` / `.DOUBLY OCCUPIED` / `.SINGLY OCCUPIED`). An
+  electron-count consistency check is made; incompatible combinations
   (e.g. PCM with CC, properties with MP2) are rejected with an
   explanation instead of emitting invalid input
 - Live preview of both files; saving writes the `.dal`/`.mol` pair
@@ -53,8 +55,8 @@ and the features deliberately left out of this version.
 
 1. Load or build a molecule in MoleditPy.
 2. Open **File → Export → Dalton Input (.dal/.mol)...**
-3. Pick method, functional or CC model, basis set and job type; set
-   charge and multiplicity, and any properties, solvent, excitation or
+3. Pick method, functional or CC model, basis set and job type; check
+   charge and multiplicity, and set any properties, solvent, excitation or
    run-mode options.
 4. Click **Save Input...** and choose the output file name; the
    `.mol` file is written next to the `.dal` file with the same base

@@ -3,6 +3,7 @@
 import pytest
 
 from dalton_input_generator.writer import (
+    PCM_SOLVENTS,
     Atom,
     DaltonSettings,
     default_settings,
@@ -96,8 +97,54 @@ def test_optfreq_dal():
 def test_triplet_spin_block():
     oxygen = [Atom("O", 0.0, 0.0, 0.0), Atom("O", 0.0, 0.0, 1.208)]
     settings = DaltonSettings(method="HF", multiplicity=3)
-    dal = generate_dal(settings)
-    assert "*SCF INPUT\n.SPIN MULTIPLICITY\n 3\n" in dal
+    # 16 electrons: 7 doubly and 2 singly occupied orbitals.
+    assert generate_dal(settings, oxygen) == (
+        "**DALTON INPUT\n"
+        ".RUN WAVE FUNCTIONS\n"
+        "**WAVE FUNCTIONS\n"
+        ".HF\n"
+        "*SCF INPUT\n"
+        ".DOUBLY OCCUPIED\n"
+        " 7\n"
+        ".SINGLY OCCUPIED\n"
+        " 2\n"
+        "**END OF DALTON INPUT\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "atoms, charge, multiplicity, doubly, singly",
+    [
+        ([("H", 0, 0, 0)], 0, 2, 0, 1),
+        ([("O", 0, 0, 0), ("H", 0, 0, 0.97)], 0, 2, 4, 1),
+        ([("O", 0, 0, 0), ("O", 0, 0, 1.12)], 1, 2, 7, 1),
+        ([("N", 0, 0, 0)], 0, 4, 2, 3),
+    ],
+)
+def test_open_shell_occupation(atoms, charge, multiplicity, doubly, singly):
+    settings = DaltonSettings(charge=charge, multiplicity=multiplicity)
+    lines = generate_inputs(atoms, settings, "x")["x.dal"].splitlines()
+    assert lines[lines.index(".DOUBLY OCCUPIED") + 1] == f" {doubly}"
+    assert lines[lines.index(".SINGLY OCCUPIED") + 1] == f" {singly}"
+    assert ".SPIN MULTIPLICITY" not in lines  # not a *SCF INPUT keyword
+
+
+def test_closed_shell_has_no_occupation():
+    dal = generate_inputs(WATER, DaltonSettings(), "x")["x.dal"]
+    assert "*SCF INPUT" not in dal
+
+
+def test_open_shell_needs_the_atoms():
+    with pytest.raises(ValueError, match="needs the atoms"):
+        generate_dal(DaltonSettings(multiplicity=3))
+
+
+@pytest.mark.parametrize("method", ["MP2", "CC"])
+def test_open_shell_refused_for_mp2_and_cc(method):
+    with pytest.raises(ValueError, match="closed shells"):
+        generate_inputs(
+            WATER, DaltonSettings(method=method, multiplicity=3), "bad"
+        )
 
 
 def test_mol_grouping_preserves_first_appearance_order():
@@ -232,8 +279,25 @@ def test_direct_parallel_dal():
 def test_pcm_water_dal():
     settings = DaltonSettings(method="DFT", solvent="Water")
     dal = generate_dal(settings)
-    assert "*PCM\n.SOLVNT\n WATER\n*PCMCAV\n" in dal
+    assert "*PCM\n.SOLVNT\nWATER\n*PCMCAV\n" in dal
     assert dal.index("*PCM") < dal.index("**WAVE FUNCTIONS")
+
+
+# The table that Dalton compares with (DATSOL in DALTON/sirius/sirpcm.F).
+DALTON_SOLVENTS = (
+    "WATER   METHANOLETHANOL CLFORM  METHYLCL12DICLETTETRACLCBENZENE "
+    "TOLUENE CLBENZ  NITROMETN-EPTANECYCLOHEXANILINE ACETONE TETHYDFU"
+    "DIMETSOXACETONIT"
+)
+
+
+@pytest.mark.parametrize("solvent", list(PCM_SOLVENTS))
+def test_every_pcm_solvent_is_read_by_dalton(solvent):
+    lines = generate_dal(DaltonSettings(solvent=solvent)).splitlines()
+    # READ(LUCMD,'(A8)'): the first 8 characters, padded with blanks.
+    name = lines[lines.index(".SOLVNT") + 1][:8].ljust(8)
+    known = [DALTON_SOLVENTS[i:i + 8] for i in range(0, 18 * 8, 8)]
+    assert name in known
 
 
 def test_pcm_custom_eps_dal():
