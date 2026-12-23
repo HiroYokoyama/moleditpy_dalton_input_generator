@@ -8,6 +8,7 @@ non-modally, keeps its settings through ``apply_settings()``, and uses
 a QDialogButtonBox with "Save Input...", "Copy" and Close buttons.
 """
 
+import logging
 import os
 
 from PySide6.QtWidgets import (
@@ -39,10 +40,69 @@ _JOB_LABELS = {
 }
 
 
+def _atoms_from_rdkit(molecule):
+    """Atoms of an RDKit molecule; empty without 3D coordinates."""
+    try:
+        conformer = molecule.GetConformer()
+        atoms = []
+        for atom in molecule.GetAtoms():
+            pos = conformer.GetAtomPosition(atom.GetIdx())
+            atoms.append(
+                Atom(atom.GetSymbol(), float(pos.x), float(pos.y),
+                     float(pos.z))
+            )
+        return atoms
+    except Exception as exc:
+        logging.warning("Dalton Input Generator: no coordinates: %s", exc)
+        return []
+
+
+def charge_and_multiplicity(molecule):
+    """(charge, multiplicity) of an RDKit molecule, or None if unreadable.
+
+    The multiplicity comes from the radical electrons; the electron count
+    settles what they leave open.
+    """
+    try:
+        charge = electrons = unpaired = 0
+        for atom in molecule.GetAtoms():
+            charge += atom.GetFormalCharge()
+            electrons += atom.GetAtomicNum()
+            unpaired += atom.GetNumRadicalElectrons()
+        electrons -= charge
+        if (electrons - unpaired) % 2:
+            unpaired = unpaired - 1 if unpaired else 1
+        return int(charge), int(unpaired) + 1
+    except Exception:
+        return None
+
+
+def charge_signature(molecule):
+    """What the charge and multiplicity depend on; None if unreadable.
+
+    Lists, not tuples, so that it compares equal after a project was
+    saved and loaded.
+    """
+    try:
+        return [
+            [
+                int(atom.GetAtomicNum()),
+                int(atom.GetFormalCharge()),
+                int(atom.GetNumRadicalElectrons()),
+            ]
+            for atom in molecule.GetAtoms()
+        ]
+    except Exception:
+        return None
+
+
 def atoms_from_molecule(molecule):
     """Extract a list of Atom (Angstrom) from a host molecule object."""
     if molecule is None:
         return []
+    if hasattr(molecule, "GetAtoms"):
+        # MoleditPy hands over an RDKit molecule.
+        return _atoms_from_rdkit(molecule)
     raw_atoms = getattr(molecule, "atoms", None)
     if raw_atoms is None and isinstance(molecule, dict):
         raw_atoms = molecule.get("atoms", [])
@@ -93,9 +153,9 @@ class DaltonInputDialog(QDialog):
         self._get_molecule = get_molecule
         self._mark_modified = mark_modified
         self._context = context
-        self._atoms = atoms_from_molecule(
-            get_molecule() if get_molecule is not None else None
-        )
+        molecule = get_molecule() if get_molecule is not None else None
+        self._atoms = atoms_from_molecule(molecule)
+        self._charge_signature = None
 
         self._method = QComboBox()
         self._method.addItems(list(writer.METHODS))
@@ -186,6 +246,15 @@ class DaltonInputDialog(QDialog):
         self._solvent_eps.textChanged.connect(self._refresh)
         self._method.currentTextChanged.connect(self._sync_controls)
         self.apply_settings(self.persistent_settings)
+        # After the settings: their charge and multiplicity belong to the
+        # molecule they were last used for, and are kept for that one only.
+        signature = charge_signature(molecule) if self._atoms else None
+        if signature is not None and signature != self._charge_signature:
+            derived = charge_and_multiplicity(molecule)
+            if derived is not None:
+                self._charge.setValue(derived[0])
+                self._multiplicity.setValue(derived[1])
+        self._charge_signature = signature
         self._sync_controls()
         self._refresh()
 
@@ -193,6 +262,8 @@ class DaltonInputDialog(QDialog):
 
     def apply_settings(self, settings) -> None:
         """Apply a settings dict (merged over the writer defaults)."""
+        # The atoms that the charge and multiplicity below were set for.
+        self._charge_signature = (settings or {}).get("charge_mult_atoms")
         merged = writer.settings_from_dict(
             {**writer.default_settings(), **(settings or {})}
         )
@@ -268,6 +339,12 @@ class DaltonInputDialog(QDialog):
 
     def _refresh(self):
         self.persistent_settings.update(self.collect_settings())
+        if self._charge_signature is not None:
+            self.persistent_settings["charge_mult_atoms"] = (
+                self._charge_signature
+            )
+        else:
+            self.persistent_settings.pop("charge_mult_atoms", None)
         try:
             files = writer.generate_inputs(
                 self._atoms, self.settings(),

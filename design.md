@@ -40,7 +40,7 @@ Expansion sources (same manual mirror unless noted):
 | Functionals `B3LYP`, `BLYP`, `BP86`, `PBE`, `PBE0`, `KT3`, `CAMB3LYP` | "Combined functionals" reference page (note: Dalton spells the CAM functional `CAMB3LYP`, no hyphen) |
 | Frequencies: `.RUN PROPERTIES` + `**PROPERTIES` + `.VIBANA` | vibrational-frequencies example, verbatim |
 | Optimization + frequencies: `.OPTIMIZE` … `**PROPERTIES` / `.VIBANA` (properties evaluated at the optimized geometry) | equilibrium-geometries example, verbatim |
-| Non-singlet: `*SCF INPUT` / `.SPIN MULTIPLICITY` / value line | Dalton2018 manual CASSCF example input walk-through |
+| Open shell (HF, DFT): `*SCF INPUT` / `.DOUBLY OCCUPIED` / n / `.SINGLY OCCUPIED` / multiplicity - 1 | Dalton2020 manual, `*SCF INPUT` reference and the high-spin open-shell DFT example ("We need to specify the number of singly as well as doubly occupied orbitals"). One number each because of `Nosymmetry`. With `.SINGLY OCCUPIED` alone the number of doubly occupied orbitals stays 0 (`DALTON/sirius/sirinp.F`). `.SPIN MULTIPLICITY` belongs to `*CONFIGURATION INPUT` (MCSCF) and is refused here |
 | File ends with `**END OF DALTON INPUT` | most manual examples (a few old ones use `*END OF INPUT`; the long form is the current canonical terminator) |
 
 The `**INTEGRALS` module exists in the manual but no keywords are
@@ -67,7 +67,9 @@ given — Dalton's automatic symmetry detection could otherwise drop
 symmetry-equivalent atoms from the input.
 
 Charge/multiplicity consistency (electron count vs. unpaired
-electrons) is validated in Python before anything is written.
+electrons) is validated in Python before anything is written. Open
+shells are refused for CC (Dalton stops) and for MP2 (Dalton freezes the
+singly occupied orbitals, `*MP2 INPUT` reference).
 
 ## Verified: expansion (famous features pass)
 
@@ -79,7 +81,7 @@ electrons) is validated in Python before anything is written.
 | Basis sets extended from the documented basis-library list: adds `3-21G`, `6-31G`, `6-31+G*`, `6-31++G**`, `6-311G`, `6-311G**`, `6-311++G**`, `cc-pVQZ`, `cc-pV5Z`, `cc-pCVTZ`, `cc-pCVQZ`, `aug-cc-pVQZ`, `aug-cc-pV5Z`, `Ahlrichs-VDZ`, `Ahlrichs-VTZ`, `Sadlej-pVTZ` (23 total) | basis-library page (node137) |
 | Properties in `**PROPERTIES`: `.SHIELD` (NMR shielding — the documented spelling is `.SHIELD`, not `.SHIELDING`), `.SPIN-S`, `.MAGNET`, `.POLARI`, `.ALPHA`, `.QUADRU`, `.NQCC`, `.DIPGRA` | `**PROPERTIES` reference (node164) |
 | `.DIRECT` and `.PARALLEL` in `**DALTON INPUT` | direct-methods (node82) and parallel-methods (node83) pages, verbatim examples |
-| PCM: `*PCM` in `**DALTON INPUT` with `.SOLVNT` + solvent keyword on the next line, or `.EPS` + dielectric constant; followed directly by `*PCMCAV` (empty = default cavity) | Dalton2018 manual ch. 14, §25.1.5/§25.1.6 |
+| PCM: `*PCM` in `**DALTON INPUT` with `.SOLVNT` + solvent keyword on the next line, starting in column 1 (Dalton reads the first 8 characters as they are), or `.EPS` + dielectric constant; followed directly by `*PCMCAV` (empty = default cavity) | Dalton2018 manual ch. 14, §25.1.5/§25.1.6 |
 | PCM solvent keywords (18): WATER, METHANOL, ETHANOL, CLFORM, METHYLCL, 12DICLET, TETRACLC, BENZENE, TOLUENE, CLBENZ, NITROMET, N-EPTANE, CYCLOHEX, ANILINE, ACETONE, TETHYDFU, DIMETSOX, ACETONIT | Dalton2018 §25.1.5 solvent table |
 | Excitations: `.RUN RESPONSE` in `**DALTON INPUT`; `**RESPONSE` / `*LINEAR` / `.SINGLE RESIDUE` / `.DIPLEN` / `.ROOTS` + count; `.TRPFLG` for triplet excitations | linear-response pages (node78, node189); Dalton2018 ch. 14 example (`.ROOTS` takes one number per symmetry — the `.mol` file always uses `Nosymmetry`, so a single number is correct) |
 

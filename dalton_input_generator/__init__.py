@@ -6,7 +6,7 @@ import os
 from .writer import default_settings
 
 PLUGIN_NAME = "Dalton Input Generator"
-PLUGIN_VERSION = "0.1.1"
+PLUGIN_VERSION = "0.1.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generate Dalton inputs (.dal + .mol) from the current molecule: "
@@ -110,6 +110,8 @@ def initialize(context):
             return
         saved = data.get("settings")
         if isinstance(saved, dict):
+            # Older projects do not say which atoms their charge is for.
+            current_settings.pop("charge_mult_atoms", None)
             current_settings.update(saved)
             dlg = context.get_window(WINDOW_ID)
             if dlg is not None:
