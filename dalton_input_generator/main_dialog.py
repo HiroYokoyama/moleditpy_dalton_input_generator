@@ -40,6 +40,15 @@ _JOB_LABELS = {
 }
 
 
+def atom_symbol(atom):
+    """Element of an RDKit atom, or its label when it is a ghost atom."""
+    if atom.HasProp("custom_symbol"):
+        label = atom.GetProp("custom_symbol").strip()
+        if writer.is_ghost_label(label):
+            return label
+    return atom.GetSymbol()
+
+
 def _atoms_from_rdkit(molecule):
     """Atoms of an RDKit molecule; empty without 3D coordinates."""
     try:
@@ -48,7 +57,7 @@ def _atoms_from_rdkit(molecule):
         for atom in molecule.GetAtoms():
             pos = conformer.GetAtomPosition(atom.GetIdx())
             atoms.append(
-                Atom(atom.GetSymbol(), float(pos.x), float(pos.y),
+                Atom(atom_symbol(atom), float(pos.x), float(pos.y),
                      float(pos.z))
             )
         return atoms
@@ -66,6 +75,8 @@ def charge_and_multiplicity(molecule):
     try:
         charge = electrons = unpaired = 0
         for atom in molecule.GetAtoms():
+            if writer.is_ghost_label(atom_symbol(atom)):
+                continue  # neither nucleus nor electrons
             charge += atom.GetFormalCharge()
             electrons += atom.GetAtomicNum()
             unpaired += atom.GetNumRadicalElectrons()
@@ -86,7 +97,8 @@ def charge_signature(molecule):
     try:
         return [
             [
-                int(atom.GetAtomicNum()),
+                0 if writer.is_ghost_label(atom_symbol(atom))
+                else int(atom.GetAtomicNum()),
                 int(atom.GetFormalCharge()),
                 int(atom.GetNumRadicalElectrons()),
             ]

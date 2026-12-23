@@ -6,7 +6,7 @@ import os
 from .writer import default_settings
 
 PLUGIN_NAME = "Dalton Input Generator"
-PLUGIN_VERSION = "0.1.3"
+PLUGIN_VERSION = "0.1.4"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generate Dalton inputs (.dal + .mol) from the current molecule: "
