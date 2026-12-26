@@ -12,7 +12,7 @@ sharing one base name:
 - `name.mol` — the MOLECULE file (`BASIS` header, basis-set name, and the
   geometry grouped by element, in Ångström)
 
-## Features (v0.1.0)
+## Features
 
 - Methods: HF, DFT, MP2 (as `.HF` + `.MP2`), and coupled cluster
   (`.CC` with `*CC INPUT`: CC2, CCSD, CCSD(T) via `.CC(T)`)
